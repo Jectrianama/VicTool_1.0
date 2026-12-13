@@ -75,7 +75,9 @@ jobs:
           status=0
           env -u CONDA_PREFIX -u GDAL_DATA -u PROJ_LIB -u PROJ_DATA "$exe" --self-test selftest.log || status=$?
           cat selftest.log || true
-          exit $status
+          # No `exit` here: in a login shell (bash -l) it runs ~/.bash_logout,
+          # which fails on GitHub's Linux runners and turns the step red.
+          [ "$status" -eq 0 ]
 
       - name: Create archive
         run: |
