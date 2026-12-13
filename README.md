@@ -31,7 +31,8 @@ the folder and naming conventions described below.
 
 ## Features
 
-- Processes **many image folders at once** (one sub-folder per flight, date or plot).
+- Two processing modes: **Batch Folders** processes many image folders at once
+  (one sub-folder per flight, date or plot), and **Single Folder** processes one folder of images.
 - Detects automatically whether a folder contains **multispectral** imagery
   (one single-band GeoTIFF per band) or **RGB** imagery (one 3-band GeoTIFF).
 - Saves every multispectral index as a **georeferenced GeoTIFF** (Float32,
@@ -115,11 +116,14 @@ python ViCTool1.0.py
 
 ### 1. Folder structure
 
-Select a **parent folder** that contains **one sub-folder per image set**.
-Each sub-folder is processed independently and gives its name to the outputs.
+VICTool has two processing modes, chosen under **Process** in the interface.
+In both modes, an *image set* is one folder of GeoTIFFs, and the outputs are named after that folder.
+
+**Batch Folders** (default): select a **parent folder** that contains **one
+sub-folder per image set**. Each sub-folder is processed independently.
 
 ```
-my_flights/                         <- select this folder in VICTool
+my_flights/                         <- Batch Folders: select this folder
 ├── 2023_05_12_plotA/               <- multispectral: one GeoTIFF per band
 │   ├── 2023_05_12_plotA_blue.tif
 │   ├── 2023_05_12_plotA_green.tif
@@ -131,6 +135,12 @@ my_flights/                         <- select this folder in VICTool
 └── 2023_05_12_rgb/                 <- RGB: one or more 3-band GeoTIFFs
     └── 2023_05_12_rgb.tif
 ```
+
+**Single Folder**: select **one image set**, a folder that directly contains
+the `.tif` files (for example `my_flights/2023_05_12_plotA/` above). Only that folder is processed.
+
+If the selected folder does not match the mode, VICTool says so and suggests
+the other mode: for example, a folder with `.tif` files and no sub-folders under *Batch Folders*.
 
 A folder is treated as **multispectral** when its first `.tif` file has
 **one band**, and as **RGB** when it has **three or more bands** (Red, Green
@@ -168,21 +178,22 @@ calculated per polygon, so they **require** a shapefile.
 
 ## Using the application
 
-1. **Image Folder(s) Path**: click the folder icon and select the parent folder.
-   Its sub-folders are listed on the left panel.
-2. **Shape File Path** (optional): select the plots shapefile.
-3. **Results Folders Path**: select where results will be written.
+1. Under **Process**, choose **Batch Folders** (several image sets) or
+   **Single Folder** (one image set). See [Folder structure](#1-folder-structure).
+2. **Image Folder(s) Path**: click the folder icon and select the input folder.
+   Its contents are listed on the left panel.
+3. **Shape File Path** (optional): select the plots shapefile.
+4. **Results Folders Path**: select where results will be written.
    You can also type the paths directly in the three boxes.
-4. Tick the indices you want under **Multispectral** and/or **RGB**
+5. Tick the indices you want under **Multispectral** and/or **RGB**
    (**All** selects every index in the group).
-5. Click **Start Computation!** The progress bar and the status bar show the
+6. Click **Start Computation!** The progress bar and the status bar show the
    progress. At the end, a summary window lists the outputs and any warnings.
 
 The **ⓘ** button opens the *About* window.
 
-> The **Bands** checkbox, the **Process** options (*Batch Folders*, *Single
-> Folder*, *Save Polygons*) and the mail icon have no effect in version 1.0.
-> VICTool always processes all sub-folders.
+> The **Bands** checkbox, the **Save Polygons** option and the mail icon have
+> no effect in version 1.0. If *Save Polygons* is selected, folders are processed as in *Batch Folders*.
 
 ## Outputs
 

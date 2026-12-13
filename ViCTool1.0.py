@@ -121,8 +121,27 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.rgbCheckBoxes = [self.GA_Box, self.GGA_Box, self.EXG_Box]
         self.multiCheckBoxes = [self.NDVI_Box, self.GNDVI_Box, self.OSAVI_Box,
                                 self.SR_Box, self.NDRE_Box, self.GVI_Box, self.SAVI_Box]
+        # Processing mode: "Batch Folders" (default) or "Single Folder"
+        self.BatchradioButton_2.setChecked(True)
+        self.BatchradioButton_2.toggled.connect(self.on_mode_changed)
+        self.SingleradioButton_2.toggled.connect(self.on_mode_changed)
         self.statusBar.showMessage(
             "Welcome to VICTool 1.0!, Please provide an input path")
+
+    def is_single_folder_mode(self):
+        """True when the "Single Folder" processing option is selected."""
+        return self.SingleradioButton_2.isChecked()
+
+    def on_mode_changed(self, checked=True):
+        """Explains in the status bar what the selected processing mode expects."""
+        if not checked:
+            return
+        if self.is_single_folder_mode():
+            self.statusBar.showMessage(
+                "Single Folder: select a folder that directly contains the .tif files")
+        elif self.BatchradioButton_2.isChecked():
+            self.statusBar.showMessage(
+                "Batch Folders: select a folder with one sub-folder per image set")
    
     def open(self):
         """
@@ -157,7 +176,11 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         """
         Process the selected raster bands and calculate various vegetation indices.
 
-        For every sub-folder of the input folder:
+        Folders processed depend on the "Process" option: with "Batch Folders"
+        every sub-folder of the input folder is an image set; with "Single
+        Folder" the input folder itself is the only image set.
+
+        For every image folder:
           * single-band GeoTIFFs (one file per band) -> the selected
             multispectral indices are computed and saved as GeoTIFFs in
             ``<output>/<sub-folder>/<sub-folder>_<INDEX>.tif``;
@@ -189,12 +212,14 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.statusBar.showMessage(message)
         QMessageBox.warning(self, "VICTool 1.0", message)
 
-    def _process_multispectral(self, folder, rasters, selected, output, warnings):
+    def _process_multispectral(self, folder, rasters, selected, output, warnings,
+                               progress=None):
         """Computes and saves the selected indices of one folder. Returns the saved paths."""
         self.band_processing.GetBands(rasters)
         saved = []
-        for name, _box, method, bands in selected:
-            QApplication.processEvents()
+        for i, (name, _box, method, bands) in enumerate(selected):
+            if progress:
+                progress(i / len(selected))
             arrays = [getattr(self, band) for band in bands]
             if any(a is None for a in arrays):
                 missing = [b for b, a in zip(bands, arrays) if a is None]
@@ -205,6 +230,36 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             saved.append(self.raster_utils.SaveIndexRaster(
                 folder, output, index, '_{}.tif'.format(name)))
         return saved
+
+    def _folders_to_process(self):
+        """
+        Returns the list of image folders to process according to the selected
+        mode, or None (after warning the user) if the input does not match it.
+        """
+        sub_folders = sorted(d for d in glob.glob(os.path.join(self.folder_path, '*'))
+                             if os.path.isdir(d))
+        has_rasters = bool(list_rasters(self.folder_path))
+
+        if self.is_single_folder_mode():
+            if not has_rasters:
+                hint = ("\nIt contains sub-folders: use \"Batch Folders\" instead."
+                        if sub_folders else "")
+                self._warn("Single Folder: the selected folder has no .tif files." + hint)
+                return None
+            return [self.folder_path]
+
+        if not sub_folders:
+            hint = ("\nIt contains .tif files: use \"Single Folder\" instead."
+                    if has_rasters else "")
+            self._warn("Batch Folders: the input folder must contain one sub-folder "
+                       "per image set." + hint)
+            return None
+        return sub_folders
+
+    def _set_progress(self, done_folders, total_folders, fraction=0.0):
+        """Updates the progress bar: completed folders plus a fraction of the current one."""
+        self.progressBar.setValue(int(100 * (done_folders + fraction) / total_folders))
+        QApplication.processEvents()
 
     def _run_processing(self):
         st = time.time()
@@ -232,10 +287,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             self._warn("Please select at least one index.")
             return
 
-        folders = sorted(d for d in glob.glob(os.path.join(self.folder_path, '*'))
-                         if os.path.isdir(d))
-        if not folders:
-            self._warn("The input folder must contain one sub-folder per image/plot.")
+        folders = self._folders_to_process()
+        if folders is None:
             return
 
         os.makedirs(output, exist_ok=True)
@@ -245,8 +298,11 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         warnings = []
         saved_rasters = []
         rgb_frames = []
+        total = len(folders)
         for n, folder in enumerate(folders, start=1):
-            QApplication.processEvents()
+            def progress(fraction, done=n - 1):
+                self._set_progress(done, total, fraction)
+            progress(0)
             rasters = list_rasters(folder)
             if not rasters:
                 warnings.append("{}: no .tif files".format(os.path.basename(folder)))
@@ -258,14 +314,14 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 elif ds.RasterCount == 1:
                     if selected_multi:
                         saved_rasters += self._process_multispectral(
-                            folder, rasters, selected_multi, output, warnings)
+                            folder, rasters, selected_multi, output, warnings, progress)
                 elif selected_rgb:
                     if not has_shape:
                         warnings.append("{}: RGB indices need a shapefile".format(
                             os.path.basename(folder)))
                     else:
-                        for f in rasters:
-                            QApplication.processEvents()
+                        for i, f in enumerate(rasters):
+                            progress(i / len(rasters))
                             self.statusBar.showMessage(
                                 "Computing RGB indices: {}".format(os.path.basename(f)))
                             results_dict, self.namefile = self.zonal_stats.zonal_RGB(
@@ -273,7 +329,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                                 indices=selected_rgb)
                             rgb_frames.append(DataFrame(results_dict))
                 ds = None
-            self.progressBar.setValue(int(100 * n / len(folders)))
+            self._set_progress(n, total)
 
         csv_path = None
         if has_shape and (saved_rasters or rgb_frames):
