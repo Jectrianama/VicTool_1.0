@@ -63,6 +63,8 @@ def _make_data(root, gdal, ogr, osr, np):
 
 
 def run(main_window_class, log_file=None):
+    import faulthandler
+    faulthandler.enable()   # print a traceback if the program crashes
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     lines = []
     log = lines.append
@@ -115,6 +117,12 @@ def run(main_window_class, log_file=None):
         assert abs(df["test_ms_NDVI"][0] - 2.0 / 3.0) < 1e-4, "unexpected mean NDVI"
         assert abs(df["test_rgb_GA"][0] - 1.0) < 1e-9, "unexpected GA"
         assert window.progressBar.value() == 100, "progress bar did not reach 100%"
+
+        # Destroy the window while the QApplication still exists
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+        del window
 
         passed = True
         log("SELF-TEST PASSED")

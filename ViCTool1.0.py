@@ -427,13 +427,22 @@ def main():
         import selftest
         idx = sys.argv.index('--self-test')
         log_file = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else None
-        sys.exit(selftest.run(MainWindow, log_file))
+        code = selftest.run(MainWindow, log_file)
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.flush()
+        # Exit immediately: avoids Qt clean-up order problems at interpreter shutdown
+        os._exit(code)
 
     app = QtWidgets.QApplication(sys.argv)
     app.setWindowIcon(QIcon(LOGO_PATH))
     window = MainWindow()
     window.show()
-    sys.exit(app.exec_())
+    code = app.exec_()
+    # Delete the window before the QApplication to avoid a crash on exit
+    window.deleteLater()
+    del window
+    sys.exit(code)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ dependencies:
   - python=3.11
   - gdal>=3.0
   - numpy
+  - libblas=*=*openblas   # small math library (MKL would add ~500 MB to the app)
   - pandas
   - pyqt=5
   - scikit-image
