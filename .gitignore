@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# Spyder / IDEs
+.spyproject/
+.idea/
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.lnk
+
+# Data and results (keep your imagery out of the repository)
+*.tif
+*.tiff
+*.aux.xml
+Folder_analisis/
+output/

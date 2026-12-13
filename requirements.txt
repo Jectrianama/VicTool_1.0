@@ -1,0 +1,8 @@
+# GDAL is easiest to install with conda (see environment.yml / README).
+# With pip, the GDAL Python package must match the GDAL library installed on your system.
+GDAL>=3.0
+numpy>=1.21
+pandas>=1.3
+PyQt5>=5.12
+scikit-image>=0.19
+matplotlib>=3.4

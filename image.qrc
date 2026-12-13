@@ -1,0 +1,15 @@
+<RCC>
+  <qresource prefix="ico">
+    <file>imagen_logo/mail.png</file>
+    <file>imagen_logo/about-svgrepo-com.png</file>
+    <file>imagen_logo/search-folder-svgrepo-com.png</file>
+    <file>imagen_logo/save-file-icon.png</file>
+    <file>imagen_logo/photos-icon.png</file>
+    <file>imagen_logo/shape-file-svgrepo-com.png</file>
+    <file>imagen_logo/folder-plus.png</file>
+    <file>imagen_logo/search.png</file>
+    <file>imagen_logo/menu.png</file>
+    <file>imagen_logo/user.png</file>
+    <file>imagen_logo/riceClimaRemoteLogo-removebg-preview.png</file>
+  </qresource>
+</RCC>
