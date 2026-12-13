@@ -18,12 +18,14 @@ Usage:
 
 import glob
 import os
+import sys
 import time
 import traceback
 
-from osgeo import gdal
+from osgeo import gdal, ogr, osr
 from pandas import DataFrame, concat
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QIcon, QPixmap
 from PyQt5.QtWidgets import QApplication, QMessageBox
 
 import image  # noqa: F401  (registers the Qt icon resources)
@@ -35,7 +37,9 @@ from raster_utils import RasterUtils
 from rgb_processing import RGBProcessing
 from zonal_stats import ZonalStats
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Folder with the program files (inside the bundle when packaged with PyInstaller)
+BASE_DIR = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+LOGO_PATH = os.path.join(BASE_DIR, 'imagen_logo', 'ViCTool.png')
 NODATA = -10000.0
 RASTER_EXTENSIONS = ('.tif', '.tiff')
 
@@ -60,6 +64,10 @@ def list_rasters(folder):
                   if os.path.isfile(f) and f.lower().endswith(RASTER_EXTENSIONS))
 
 
+# The code checks for None return values, so keep GDAL's classic (non-exception)
+# behaviour explicitly; this also silences the GDAL 4.0 FutureWarning.
+for _module in (gdal, ogr, osr):
+    _module.DontUseExceptions()
 gdal.PushErrorHandler('CPLQuietErrorHandler')
 
 
@@ -125,8 +133,20 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.BatchradioButton_2.setChecked(True)
         self.BatchradioButton_2.toggled.connect(self.on_mode_changed)
         self.SingleradioButton_2.toggled.connect(self.on_mode_changed)
+        self._setup_progress_bar()
+        self._hide_unfinished_controls()
+        self._set_progress_range(0, 100)
         self.statusBar.showMessage(
-            "Welcome to VICTool 1.0!, Please provide an input path")
+            "Welcome to VICTool 1.0. Select the input folder to begin.")
+
+    def _hide_unfinished_controls(self):
+        """
+        Hides interface controls that have no function yet in version 1.0
+        ("Bands" checkbox, "Save Polygons" option and the mail button).
+        They stay in the .ui file so they can be enabled in a later version.
+        """
+        for widget in (self.Mean_multi, self.SavePolygons_2, self.accountBtn):
+            widget.setVisible(False)
 
     def is_single_folder_mode(self):
         """True when the "Single Folder" processing option is selected."""
@@ -151,7 +171,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.ui = Ui_segunda()
         self.ui.setupUi(self.ventana)
         self.ui.label_2.setPixmap(
-            QPixmap(os.path.join(BASE_DIR, 'imagen_logo', 'ViCTool.png')))
+            QPixmap(LOGO_PATH))
         self.ventana.show()
 
     def on_stateChanged(self, state=True):
@@ -195,7 +215,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             self._run_processing()
         except Exception as exc:  # show the error instead of closing the app
             traceback.print_exc()
-            self.statusBar.showMessage("Error: {}".format(exc))
+            self.statusBar.showMessage("Processing failed: {}".format(exc))
             QMessageBox.critical(self, "VICTool 1.0", "Processing failed:\n\n{}".format(exc))
         finally:
             self.pushButton.setEnabled(True)
@@ -256,9 +276,36 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             return None
         return sub_folders
 
-    def _set_progress(self, done_folders, total_folders, fraction=0.0):
-        """Updates the progress bar: completed folders plus a fraction of the current one."""
-        self.progressBar.setValue(int(100 * (done_folders + fraction) / total_folders))
+    def _setup_progress_bar(self):
+        """Gives the progress bar a visible track and a percentage label."""
+        self.progressBar.setRange(0, 100)
+        self.progressBar.setValue(0)
+        self.progressBar.setTextVisible(True)
+        self.progressBar.setFormat("%p%")
+        self.progressBar.setAlignment(Qt.AlignCenter)
+        self.progressBar.setMinimumHeight(24)
+        self.progressBar.setStyleSheet(
+            "QProgressBar {"
+            "  border: 2px solid #30c132; border-radius: 10px;"
+            "  background-color: rgb(244, 244, 246); color: #000; font-weight: bold;"
+            "}"
+            "QProgressBar::chunk {"
+            "  border-radius: 8px; background-color: #30c132;"
+            "}")
+
+    def _set_progress_range(self, start, end):
+        """Sets the share of the progress bar (in %) used by the current phase."""
+        self._progress_start, self._progress_end = start, end
+
+    def _set_progress(self, done, total, fraction=0.0):
+        """
+        Updates the progress bar inside the current phase: `done` of `total`
+        steps finished plus a `fraction` (0-1) of the current step.
+        """
+        share = (done + fraction) / total if total else 1.0
+        start, end = self._progress_start, self._progress_end
+        value = int(start + (end - start) * min(max(share, 0.0), 1.0))
+        self.progressBar.setValue(max(value, self.progressBar.value()))
         QApplication.processEvents()
 
     def _run_processing(self):
@@ -294,6 +341,10 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         os.makedirs(output, exist_ok=True)
         self.progressBar.setEnabled(True)
         self.progressBar.setValue(0)
+        # With a shapefile, 60% of the bar is for the indices and 40% for the
+        # per-polygon means; without it, the indices use the whole bar.
+        indices_end = 60 if has_shape else 100
+        self._set_progress_range(0, indices_end)
 
         warnings = []
         saved_rasters = []
@@ -333,10 +384,13 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         csv_path = None
         if has_shape and (saved_rasters or rgb_frames):
-            self.statusBar.showMessage("Extracting mean values!!...")
+            self.statusBar.showMessage("Extracting mean values per polygon...")
             frames = list(rgb_frames)
-            for raster in saved_rasters:
-                QApplication.processEvents()
+            self._set_progress_range(indices_end, 100)
+            for i, raster in enumerate(saved_rasters):
+                self._set_progress(i, len(saved_rasters))
+                self.statusBar.showMessage("Extracting mean values ({}/{}): {}".format(
+                    i + 1, len(saved_rasters), os.path.basename(raster)))
                 results_dict, self.namefile = self.zonal_stats.zonal_stats(
                     self.shape_file, raster, nodata_value=NODATA)
                 frames.append(DataFrame(results_dict))
@@ -359,12 +413,28 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if len(warnings) > 15:
                 summary += "\n... ({} more, see console)".format(len(warnings) - 15)
         self.progressBar.setValue(100)
-        self.statusBar.showMessage("All Done!!...")
+        self.statusBar.showMessage("Processing complete.")
         QMessageBox.information(self, "VICTool 1.0", summary)
 
 
-if __name__ == "__main__":
-    app = QtWidgets.QApplication([])
+def main():
+    """Starts the application. `--self-test [log_file]` runs a quick automatic check instead."""
+    # Scale the interface correctly on high-resolution screens (e.g. Windows at 125-150 %).
+    # Must be set before the QApplication is created.
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    if '--self-test' in sys.argv:
+        import selftest
+        idx = sys.argv.index('--self-test')
+        log_file = sys.argv[idx + 1] if len(sys.argv) > idx + 1 else None
+        sys.exit(selftest.run(MainWindow, log_file))
+
+    app = QtWidgets.QApplication(sys.argv)
+    app.setWindowIcon(QIcon(LOGO_PATH))
     window = MainWindow()
     window.show()
-    app.exec_()
+    sys.exit(app.exec_())
+
+
+if __name__ == "__main__":
+    main()

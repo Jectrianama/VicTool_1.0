@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 from osgeo import gdal
+from PyQt5.QtWidgets import QApplication
 from raster_utils import RasterUtils
 
 # Keywords searched (case-insensitively) in the file name to identify each band.
@@ -127,7 +128,7 @@ class BandProcessing:
         folder : list of str
             A list of file paths to the raster files from which bands will be extracted.
         """
-        self.main_window.statusBar.showMessage("Getting Bands...")
+        self.main_window.statusBar.showMessage("Reading bands...")
         self.main_window.lwir = None
         self.main_window.nir = None
         self.main_window.red = None
@@ -141,10 +142,13 @@ class BandProcessing:
                 continue
             # Used as georeferencing template when saving the index rasters
             self.main_window.band_ref = gdal.Open(f)
+            self.main_window.statusBar.showMessage(
+                "Reading band: {}".format(os.path.basename(f)))
+            QApplication.processEvents()
             data = self.raster_utils.getRasterBand(f).astype(np.float32)
             setattr(self.main_window, band, data)
 
-        self.main_window.statusBar.showMessage("...")
+        self.main_window.statusBar.showMessage("Bands loaded")
 
     def Get_rgbBands(self, folder):
         """
@@ -155,7 +159,7 @@ class BandProcessing:
         folder : list of str
             A list of file paths to the raster files from which RGB bands will be extracted.
         """
-        self.main_window.statusBar.showMessage("Getting Bands...")
+        self.main_window.statusBar.showMessage("Reading bands...")
         self.raster = None
 
         for f in folder:

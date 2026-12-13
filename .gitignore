@@ -24,3 +24,9 @@ desktop.ini
 *.aux.xml
 Folder_analisis/
 output/
+
+# Packaging (PyInstaller)
+build/
+dist/
+release/
+selftest.log

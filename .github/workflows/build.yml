@@ -1,0 +1,115 @@
+# Builds stand-alone VICTool applications for Windows, Linux and macOS.
+#
+# * Every push to main / pull request: builds and self-tests the three
+#   versions; the files can be downloaded from the run page ("Artifacts").
+# * Pushing a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`):
+#   also publishes them as a GitHub Release, the "Download" page for users.
+# * It can also be started by hand from the "Actions" tab (Run workflow).
+
+name: Build applications
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows-x64
+          - os: ubuntu-24.04
+            label: linux-x64
+          - os: macos-latest
+            label: macos-arm64
+    defaults:
+      run:
+        shell: bash -el {0}   # login shell so the conda environment is active
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up conda environment
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: victool
+          conda-remove-defaults: true
+
+      - name: Install PyInstaller
+        run: python -m pip install "pyinstaller>=6.10,<7" pillow
+
+      - name: Self-test from source
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python ViCTool1.0.py --self-test
+
+      - name: Build application
+        run: pyinstaller packaging/victool.spec --noconfirm
+
+      - name: Install Linux libraries needed for the test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+
+      - name: Self-test packaged application
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          case "$RUNNER_OS" in
+            Windows) exe=dist/VICTool/VICTool.exe ;;
+            macOS)   exe=dist/VICTool.app/Contents/MacOS/VICTool ;;
+            *)       exe=dist/VICTool/VICTool ;;
+          esac
+          # Run outside the conda environment, like on a user's computer
+          status=0
+          env -u CONDA_PREFIX -u GDAL_DATA -u PROJ_LIB -u PROJ_DATA "$exe" --self-test selftest.log || status=$?
+          cat selftest.log || true
+          exit $status
+
+      - name: Create archive
+        run: |
+          version="${GITHUB_REF_NAME}"
+          [[ "$GITHUB_REF_TYPE" == "tag" ]] || version="dev"
+          name="VICTool-${version}-${{ matrix.label }}"
+          mkdir -p release
+          case "$RUNNER_OS" in
+            Windows) (cd dist && 7z a -tzip "../release/${name}.zip" VICTool > /dev/null) ;;
+            macOS)   ditto -c -k --keepParent dist/VICTool.app "release/${name}.zip" ;;
+            *)       tar -czf "release/${name}.tar.gz" -C dist VICTool ;;
+          esac
+          ls -lh release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VICTool-${{ matrix.label }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: release/*
+          generate_release_notes: true

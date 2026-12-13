@@ -9,8 +9,48 @@ Created on Wed Aug 7 19:22:11 2024
 import glob
 import os
 
+from osgeo import gdal
 from PyQt5.QtWidgets import QFileDialog
 from PyQt5.QtGui import QStandardItem, QStandardItemModel
+
+RASTER_EXTENSIONS = ('.tif', '.tiff')
+
+
+def _rasters_in(folder):
+    return sorted(f for f in glob.glob(os.path.join(folder, '*'))
+                  if os.path.isfile(f) and f.lower().endswith(RASTER_EXTENSIONS))
+
+
+def _band_count(path):
+    ds = gdal.Open(path)  # reads only the header
+    return ds.RasterCount if ds is not None else None
+
+
+def describe_entry(path):
+    """
+    Label and tooltip for the folder list: the entry name plus how VICTool
+    will treat it, e.g. ("plotA  —  multispectral", "<path>\n5 .tif files").
+    """
+    name = os.path.basename(path)
+    if os.path.isdir(path):
+        rasters = _rasters_in(path)
+        if not rasters:
+            return "{}  —  no .tif files".format(name), path
+        bands = _band_count(rasters[0])
+        if bands == 1:
+            kind = "multispectral"
+        elif bands is not None and bands >= 3:
+            kind = "RGB"
+        else:
+            kind = "unreadable"
+        return "{}  —  {}".format(name, kind), "{}\n{} .tif file(s)".format(path, len(rasters))
+    if path.lower().endswith(RASTER_EXTENSIONS):
+        bands = _band_count(path)
+        if bands == 1:
+            return "{}  —  1 band".format(name), path
+        if bands:
+            return "{}  —  {} bands".format(name, bands), path
+    return name, path
 
 
 class FileDialogs:
@@ -80,8 +120,11 @@ class FileDialogs:
         self.main_window.listView.setModel(model)
         if not self.main_window.folder_path:
             return
-        for file in sorted(glob.glob(os.path.join(self.main_window.folder_path, '*'))):
-            item = QStandardItem(file)
+        for path in sorted(glob.glob(os.path.join(self.main_window.folder_path, '*'))):
+            label, tooltip = describe_entry(path)
+            item = QStandardItem(label)
+            item.setToolTip(tooltip)    # full path when hovering
+            item.setEditable(False)
             model.appendRow(item)
 
     def set_result_folder(self):
@@ -124,7 +167,7 @@ class FileDialogs:
         self.main_window.lineEdit.setText(folder)
         self.display_directory_contents()
         self.main_window.statusBar.showMessage(
-            "Optionally select a shapefile to extract the mean value of each polygon"
+            "Optional: select a shapefile to get the mean value of each polygon"
         )
 
     def pick_shape_file(self):
@@ -142,7 +185,7 @@ class FileDialogs:
 
         self.main_window.shape_file = shape_file
         self.main_window.lineEdit_2.setText(shape_file)
-        self.main_window.statusBar.showMessage("Please select an output folder")
+        self.main_window.statusBar.showMessage("Now select the results folder")
 
     def pick_dest_folder(self):
         """
@@ -157,4 +200,4 @@ class FileDialogs:
         self.main_window.dest_folder = dest_folder
         self.main_window.lineEdit_3.setText(dest_folder)
         self.main_window.pushButton.setEnabled(True)
-        self.main_window.statusBar.showMessage("Select the indices and press the process button")
+        self.main_window.statusBar.showMessage("Select the indices and click Start Computation")
